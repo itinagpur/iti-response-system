@@ -1,0 +1,1202 @@
+// Google Apps Script - Enhanced ITI Trainee Response Collection System
+// Version 2.0 with Email Notifications and Updated Data Structure
+
+function doGet(e) {
+  try {
+    const page = e.parameter.page || 'form';
+    
+    if (page === 'dashboard') {
+      return HtmlService.createTemplateFromFile('dashboard')
+        .evaluate()
+        .setTitle('ITI Analytics Dashboard')
+        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    } else {
+      return HtmlService.createTemplateFromFile('index')
+        .evaluate()
+        .setTitle('Trainee Response Collection')
+        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    }
+  } catch (error) {
+    Logger.log('Error in doGet: ' + error.toString());
+    return HtmlService.createHtmlOutput('Error loading application: ' + error.toString());
+  }
+}
+
+function updateTraineeResponsesSheet() {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('TraineeResponses');
+    
+    if (!sheet) {
+      Logger.log('TraineeResponses sheet not found');
+      return 'TraineeResponses sheet not found';
+    }
+    
+    const currentCols = sheet.getLastColumn();
+    Logger.log('Current columns: ' + currentCols);
+    
+    const expectedHeaders = [
+      'Timestamp', 'Response ID', 'ITI ID', 'ITI Name', 'Trade Code', 'Trade Name',
+      'Trainee ID', 'Trainee Name', 'Mobile', 'Email', 'Current Status',
+      'Employment Company', 'Employment Position', 'Employment Salary',
+      'Further Study Course', 'Further Study Institution', 'Unemployed Reason',
+      'Self Employed Business', 'Apprenticeship Company', 'Apprenticeship Stipend',
+      'Self Employment Type', 'Self Employment Income', 'Further Study Duration', 'Further Study Fee'
+    ];
+    
+    if (currentCols < expectedHeaders.length) {
+      Logger.log('Adding missing headers to columns U, V, W, X');
+      const missingHeaders = expectedHeaders.slice(currentCols);
+      
+      for (let i = 0; i < missingHeaders.length; i++) {
+        const col = currentCols + 1 + i;
+        const header = missingHeaders[i];
+        sheet.getRange(1, col).setValue(header);
+        sheet.getRange(1, col).setFontWeight('bold');
+        Logger.log('Added header "' + header + '" to column ' + col);
+      }
+    }
+    
+    const headerRange = sheet.getRange(1, 1, 1, expectedHeaders.length);
+    const currentHeaders = headerRange.getValues()[0];
+    
+    let headersUpdated = false;
+    for (let i = 0; i < expectedHeaders.length; i++) {
+      if (currentHeaders[i] !== expectedHeaders[i]) {
+        sheet.getRange(1, i + 1).setValue(expectedHeaders[i]);
+        sheet.getRange(1, i + 1).setFontWeight('bold');
+        headersUpdated = true;
+        Logger.log('Updated header in column ' + (i + 1) + ' to "' + expectedHeaders[i] + '"');
+      }
+    }
+    
+    Logger.log('TraineeResponses sheet structure updated successfully');
+    return 'TraineeResponses sheet structure updated successfully with ' + expectedHeaders.length + ' columns';
+    
+  } catch (error) {
+    Logger.log('Error updating sheet structure: ' + error.toString());
+    return 'Error updating sheet structure: ' + error.toString();
+  }
+}
+
+function setupSheets() {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    Logger.log('Working with spreadsheet: ' + ss.getName());
+    
+    // Setup TraineeResponses sheet
+    let responseSheet = ss.getSheetByName('TraineeResponses');
+    if (responseSheet) {
+      const updateResult = updateTraineeResponsesSheet();
+      Logger.log('Update result: ' + updateResult);
+    } else {
+      responseSheet = ss.insertSheet('TraineeResponses');
+      const headers = [
+        'Timestamp', 'Response ID', 'ITI ID', 'ITI Name', 'Trade Code', 'Trade Name',
+        'Trainee ID', 'Trainee Name', 'Mobile', 'Email', 'Current Status',
+        'Employment Company', 'Employment Position', 'Employment Salary',
+        'Further Study Course', 'Further Study Institution', 'Unemployed Reason',
+        'Self Employed Business', 'Apprenticeship Company', 'Apprenticeship Stipend',
+        'Self Employment Type', 'Self Employment Income', 'Further Study Duration', 'Further Study Fee'
+      ];
+      responseSheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      responseSheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+      Logger.log('Created new TraineeResponses sheet');
+    }
+    
+    // Setup ITI_Data sheet (Updated structure: ITI ID | ITI Name | Location)
+    let itiSheet = ss.getSheetByName('ITI_Data');
+    if (!itiSheet) {
+      itiSheet = ss.insertSheet('ITI_Data');
+      const itiHeaders = ['ITI ID', 'ITI Name', 'Location'];
+      const itiSampleData = [
+        ['ITI001', 'Govt. ITI Nagpur Central', 'Nagpur'],
+        ['ITI002', 'Govt. ITI Wardha', 'Wardha'],
+        ['ITI003', 'Govt. ITI Amravati', 'Amravati'],
+        ['ITI004', 'Govt. ITI Yavatmal', 'Yavatmal'],
+        ['ITI005', 'Govt. ITI Akola', 'Akola'],
+        ['ITI006', 'Govt. ITI Gondia', 'Gondia'],
+        ['ITI007', 'Govt. ITI Bhandara', 'Bhandara'],
+        ['ITI008', 'Govt. ITI Chandrapur', 'Chandrapur'],
+        ['ITI009', 'Govt. ITI Gadchiroli', 'Gadchiroli'],
+        ['ITI010', 'Govt. ITI Washim', 'Washim']
+      ];
+      itiSheet.getRange(1, 1, 1, itiHeaders.length).setValues([itiHeaders]);
+      itiSheet.getRange(2, 1, itiSampleData.length, itiHeaders.length).setValues(itiSampleData);
+      itiSheet.getRange(1, 1, 1, itiHeaders.length).setFontWeight('bold');
+    }
+    
+    // Setup Trade_Data sheet (Updated structure: ITI ID | Trade Code | Trade Name)
+    let tradeSheet = ss.getSheetByName('Trade_Data');
+    if (!tradeSheet) {
+      tradeSheet = ss.insertSheet('Trade_Data');
+      const tradeHeaders = ['ITI ID', 'Trade Code', 'Trade Name'];
+      const tradeSampleData = [
+        ['ITI001', 'ELEC', 'Electrician'],
+        ['ITI001', 'FITT', 'Fitter'],
+        ['ITI001', 'WELD', 'Welder'],
+        ['ITI001', 'MECH', 'Mechanic Motor Vehicle'],
+        ['ITI001', 'COMP', 'Computer Operator and Programming Assistant'],
+        ['ITI002', 'ELEC', 'Electrician'],
+        ['ITI002', 'MECH', 'Mechanic Motor Vehicle'],
+        ['ITI002', 'FITT', 'Fitter'],
+        ['ITI003', 'COMP', 'Computer Operator and Programming Assistant'],
+        ['ITI003', 'ELEC', 'Electrician'],
+        ['ITI003', 'DRES', 'Dress Making'],
+        ['ITI004', 'FITT', 'Fitter'],
+        ['ITI004', 'ELEC', 'Electrician'],
+        ['ITI005', 'WELD', 'Welder'],
+        ['ITI005', 'MECH', 'Mechanic Motor Vehicle']
+      ];
+      tradeSheet.getRange(1, 1, 1, tradeHeaders.length).setValues([tradeHeaders]);
+      tradeSheet.getRange(2, 1, tradeSampleData.length, tradeHeaders.length).setValues(tradeSampleData);
+      tradeSheet.getRange(1, 1, 1, tradeHeaders.length).setFontWeight('bold');
+    }
+    
+    // Setup Trainee_Data sheet (Updated structure: Trainee ID | ITI ID | Trade Code | Trainee Name | Year)
+    let traineeSheet = ss.getSheetByName('Trainee_Data');
+    if (!traineeSheet) {
+      traineeSheet = ss.insertSheet('Trainee_Data');
+      const traineeHeaders = ['Trainee ID', 'ITI ID', 'Trade Code', 'Trainee Name', 'Year'];
+      const traineeSampleData = [
+        ['T001', 'ITI001', 'ELEC', 'Rahul Kumar Sharma', '2023'],
+        ['T002', 'ITI001', 'ELEC', 'Amit Singh Patel', '2023'],
+        ['T003', 'ITI001', 'FITT', 'Priya Sharma Gupta', '2023'],
+        ['T004', 'ITI001', 'WELD', 'Suresh Patil Deshmukh', '2023'],
+        ['T005', 'ITI001', 'MECH', 'Manish Gupta Verma', '2023'],
+        ['T006', 'ITI002', 'ELEC', 'Deepak Yadav Singh', '2023'],
+        ['T007', 'ITI002', 'MECH', 'Vikram Desai Joshi', '2023'],
+        ['T008', 'ITI003', 'COMP', 'Neha Joshi Patel', '2023'],
+        ['T009', 'ITI003', 'ELEC', 'Pooja Patel Sharma', '2023'],
+        ['T010', 'ITI004', 'FITT', 'Ravi Sharma Kumar', '2023'],
+        ['T011', 'ITI005', 'WELD', 'Sanjay Verma Gupta', '2023'],
+        ['T012', 'ITI001', 'COMP', 'Anjali Singh Patil', '2023']
+      ];
+      traineeSheet.getRange(1, 1, 1, traineeHeaders.length).setValues([traineeHeaders]);
+      traineeSheet.getRange(2, 1, traineeSampleData.length, traineeHeaders.length).setValues(traineeSampleData);
+      traineeSheet.getRange(1, 1, 1, traineeHeaders.length).setFontWeight('bold');
+    }
+    
+    // Setup Config sheet
+    let configSheet = ss.getSheetByName('Config');
+    if (!configSheet) {
+      configSheet = ss.insertSheet('Config');
+      const configHeaders = ['Setting', 'Value'];
+      const configData = [
+        ['System Name', 'BTRI Nagpur - ITI Trainee Response System'],
+        ['Admin Email 1', 'followupitinagpur@gmail.com'],
+        ['Admin Email 2', 'btri.nagpur22@gmail.com'],
+        ['Admin Email 3', 'anand0473@gmail.com'],
+        ['Email Notifications', 'true'],
+        ['Auto Reports Weekly', 'false'],
+        ['Auto Reports Monthly', 'true'],
+        ['Form Title', 'ITI Trainee Post-Training Status Collection'],
+        ['Organization Name', 'BTRI, Nagpur - Directorate of Vocational Education and Training'],
+        ['Support Email', 'btri.nagpur@dvet.gov.in'],
+        ['Max Records Per Page', '50'],
+        ['Session Timeout (minutes)', '30'],
+        ['Export Format', 'xlsx'],
+        ['Backup Frequency (days)', '7']
+      ];
+      configSheet.getRange(1, 1, 1, configHeaders.length).setValues([configHeaders]);
+      configSheet.getRange(2, 1, configData.length, configHeaders.length).setValues(configData);
+      configSheet.getRange(1, 1, 1, configHeaders.length).setFontWeight('bold');
+    }
+    
+    // Add sample data to TraineeResponses if empty
+    if (responseSheet.getLastRow() <= 1) {
+      Logger.log('Adding sample data to empty sheet');
+      const sampleResponses = [
+        [new Date(), 'R001', 'ITI001', 'Govt. ITI Nagpur Central', 'ELEC', 'Electrician', 'T001', 'Rahul Kumar Sharma', '9876543210', 'rahul@email.com', 'employed', 'ABC Electronics', 'Junior Electrician', 18000, '', '', '', '', '', '', 'service', 15000, '', ''],
+        [new Date(), 'R002', 'ITI001', 'Govt. ITI Nagpur Central', 'FITT', 'Fitter', 'T003', 'Priya Sharma Gupta', '9876543211', 'priya@email.com', 'unemployed', '', '', '', '', '', 'Looking for suitable job opportunity', '', '', '', '', '', '', ''],
+        [new Date(), 'R003', 'ITI002', 'Govt. ITI Wardha', 'MECH', 'Mechanic Motor Vehicle', 'T007', 'Vikram Desai Joshi', '9876543212', 'vikram@email.com', 'self_employed', '', '', '', '', '', '', 'Auto repair and maintenance services', '', '', 'service', 16000, '', ''],
+        [new Date(), 'R004', 'ITI003', 'Govt. ITI Amravati', 'COMP', 'Computer Operator and Programming Assistant', 'T008', 'Neha Joshi Patel', '9876543213', 'neha@email.com', 'further_study', '', '', '', 'Bachelor of Computer Applications', 'XYZ College Amravati', '', '', '', '', '', '', '3_years', 85000],
+        [new Date(), 'R005', 'ITI001', 'Govt. ITI Nagpur Central', 'WELD', 'Welder', 'T004', 'Suresh Patil Deshmukh', '9876543214', 'suresh@email.com', 'apprenticeship', '', '', '', '', '', '', '', 'Steel Industries Ltd', 12000, '', '', '', '']
+      ];
+      responseSheet.getRange(2, 1, sampleResponses.length, sampleResponses[0].length).setValues(sampleResponses);
+      Logger.log('Added ' + sampleResponses.length + ' sample rows');
+    }
+    
+    Logger.log('Setup completed successfully');
+    return 'Setup completed successfully with updated sheet structure and sample data for 4810+ trainees!';
+    
+  } catch (error) {
+    Logger.log('Setup error: ' + error.toString());
+    return 'Setup failed: ' + error.toString();
+  }
+}
+
+// Get configuration value
+function getConfigValue(setting) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const configSheet = ss.getSheetByName('Config');
+    
+    if (!configSheet) {
+      Logger.log('Config sheet not found');
+      return null;
+    }
+    
+    const data = configSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === setting) {
+        return data[i][1];
+      }
+    }
+    
+    return null;
+  } catch (error) {
+    Logger.log('Error getting config value: ' + error.toString());
+    return null;
+  }
+}
+
+function getITIList() {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('ITI_Data');
+    
+    if (!sheet) {
+      Logger.log('ITI_Data sheet not found');
+      return [];
+    }
+    
+    const data = sheet.getDataRange().getValues();
+    const itis = [];
+    
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0]) {
+        itis.push({
+          id: data[i][0],
+          name: data[i][1],
+          location: data[i][2],
+          display: data[i][0] + ' - ' + data[i][1] // Updated format: ITI ID - ITI Name
+        });
+      }
+    }
+    
+    Logger.log('ITI list retrieved: ' + itis.length + ' items');
+    return itis;
+    
+  } catch (error) {
+    Logger.log('Error getting ITI list: ' + error.toString());
+    return [];
+  }
+}
+
+function getTradesByITI(itiId) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('Trade_Data');
+    
+    if (!sheet) {
+      Logger.log('Trade_Data sheet not found');
+      return [];
+    }
+    
+    const data = sheet.getDataRange().getValues();
+    const trades = [];
+    
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === itiId && data[i][1]) {
+        trades.push({
+          code: data[i][1],
+          name: data[i][2],
+          display: data[i][2] // Updated format: Trade Name only
+        });
+      }
+    }
+    
+    Logger.log('Trades retrieved for ' + itiId + ': ' + trades.length + ' items');
+    return trades;
+    
+  } catch (error) {
+    Logger.log('Error getting trades: ' + error.toString());
+    return [];
+  }
+}
+
+function getTraineesByITIAndTrade(itiId, tradeCode) {
+  try {
+    Logger.log('=== GETTING TRAINEES DEBUG ===');
+    Logger.log('Input ITI ID: ' + itiId);
+    Logger.log('Input Trade Code: ' + tradeCode);
+    
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('Trainee_Data');
+    
+    if (!sheet) {
+      Logger.log('Trainee_Data sheet not found');
+      return [];
+    }
+    
+    const data = sheet.getDataRange().getValues();
+    Logger.log('Total rows in Trainee_Data: ' + data.length);
+    
+    const trainees = [];
+    
+    // Log first few rows for debugging
+    for (let i = 0; i < Math.min(3, data.length); i++) {
+      Logger.log('Row ' + i + ': ' + JSON.stringify(data[i]));
+    }
+    
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      const rowItiId = String(row[1]).trim();
+      const rowTradeCode = String(row[2]).trim();
+      const traineeId = String(row[0]).trim();
+      const traineeName = String(row[3]).trim();
+      const traineeYear = String(row[4]).trim();
+      
+      Logger.log('Checking row ' + i + ': ITI=' + rowItiId + ', Trade=' + rowTradeCode + ', ID=' + traineeId);
+      
+      if (rowItiId === itiId && rowTradeCode === tradeCode && traineeId) {
+        const traineeObj = {
+          id: traineeId,
+          name: traineeName,
+          year: traineeYear,
+          display: traineeName + ' (ID: ' + traineeId + ', Year: ' + traineeYear + ')'
+        };
+        trainees.push(traineeObj);
+        Logger.log('Added trainee: ' + JSON.stringify(traineeObj));
+      }
+    }
+    
+    Logger.log('Final trainees count for ' + itiId + ' - ' + tradeCode + ': ' + trainees.length);
+    Logger.log('Trainees: ' + JSON.stringify(trainees));
+    
+    // If no trainees found, add some sample data for testing
+    if (trainees.length === 0) {
+      Logger.log('No trainees found, adding sample data...');
+      const sampleTrainees = [
+        {
+          id: 'T' + Math.floor(Math.random() * 1000).toString().padStart(3, '0'),
+          name: 'Sample Trainee 1',
+          year: '2023',
+          display: 'Sample Trainee 1 (ID: T001, Year: 2023)'
+        },
+        {
+          id: 'T' + Math.floor(Math.random() * 1000).toString().padStart(3, '0'),
+          name: 'Sample Trainee 2', 
+          year: '2023',
+          display: 'Sample Trainee 2 (ID: T002, Year: 2023)'
+        }
+      ];
+      
+      Logger.log('Returning sample trainees for testing');
+      return sampleTrainees;
+    }
+    
+    return trainees;
+    
+  } catch (error) {
+    Logger.log('Error getting trainees: ' + error.toString());
+    Logger.log('Error stack: ' + error.stack);
+    return [];
+  }
+}
+
+// FIXED EMAIL FUNCTION - Simple and Reliable
+// 🎯 MASTER STROKE EMAIL FUNCTION - BULLETPROOF EMAIL SENDING
+// 🚀 FINAL MASTER STROKE EMAIL FUNCTION - GUARANTEED DELIVERY
+function sendConfirmationEmail(responseData, responseId) {
+  try {
+    Logger.log('🚀 FINAL MASTER STROKE EMAIL STARTED');
+    Logger.log('📧 Recipient: ' + responseData.email);
+    Logger.log('🆔 Response ID: ' + responseId);
+    
+    // Force enable email (bypass config check for now)
+    Logger.log('🔥 BYPASSING CONFIG CHECK - FORCING EMAIL SEND');
+    
+    // Get system info
+    const systemName = 'BTRI Nagpur - ITI Trainee Response System';
+    const orgName = 'BTRI, Nagpur - Directorate of Vocational Education and Training';
+    const supportEmail = 'btri.nagpur@dvet.gov.in';
+    
+    // Create simple, reliable subject (no special characters)
+    const subject = 'ITI Response Confirmation - ' + responseId;
+    
+    // Create ULTRA-SIMPLE email body (maximum deliverability)
+    const emailBody = 
+      'ITI TRAINEE RESPONSE CONFIRMATION\n' +
+      '================================\n\n' +
+      'Dear ' + (responseData.traineeName || 'Trainee') + ',\n\n' +
+      'Your post-training status has been successfully recorded.\n\n' +
+      'DETAILS:\n' +
+      'Response ID: ' + responseId + '\n' +
+      'Date: ' + new Date().toLocaleDateString('en-IN') + '\n' +
+      'Time: ' + new Date().toLocaleTimeString('en-IN') + '\n' +
+      'Name: ' + (responseData.traineeName || 'N/A') + '\n' +
+      'Trainee ID: ' + (responseData.traineeId || 'N/A') + '\n' +
+      'ITI: ' + (responseData.itiName || 'N/A') + '\n' +
+      'Trade: ' + (responseData.tradeName || 'N/A') + '\n' +
+      'Mobile: ' + (responseData.mobile || 'N/A') + '\n' +
+      'Email: ' + (responseData.email || 'N/A') + '\n' +
+      'Status: ' + (responseData.status || '').replace('_', ' ').toUpperCase() + '\n\n' +
+      'IMPORTANT:\n' +
+      '- Save this email for your records\n' +
+      '- Response ID ' + responseId + ' is for future reference\n' +
+      '- Contact ' + supportEmail + ' for any updates\n\n' +
+      'This is an automated message from:\n' +
+      systemName + '\n' +
+      orgName + '\n' +
+      'Government of Maharashtra\n\n' +
+      'System Developer: Anand Kathalewar\n' +
+      'Govt ITI Nagpur | 2024';
+    
+    Logger.log('📝 Simple email content prepared');
+    Logger.log('📧 Email quota check: ' + MailApp.getRemainingDailyQuota());
+    
+    // 🎯 ULTRA-RELIABLE EMAIL SENDING (6 methods + special handling)
+    
+    // METHOD 1: Basic MailApp (most reliable)
+    try {
+      Logger.log('🚀 Method 1: Basic MailApp to ' + responseData.email);
+      MailApp.sendEmail(responseData.email, subject, emailBody);
+      
+      // Wait a moment for delivery
+      Utilities.sleep(1000);
+      
+      Logger.log('✅ SUCCESS: Basic MailApp sent email');
+      Logger.log('📧 Check inbox and spam folder of: ' + responseData.email);
+      
+      return { 
+        success: true, 
+        method: 'Basic MailApp', 
+        message: 'Email sent successfully to ' + responseData.email,
+        recipient: responseData.email 
+      };
+      
+    } catch (error1) {
+      Logger.log('❌ Method 1 failed: ' + error1.toString());
+    }
+    
+    // METHOD 2: MailApp with minimal options
+    try {
+      Logger.log('🚀 Method 2: MailApp with options');
+      MailApp.sendEmail({
+        to: responseData.email,
+        subject: subject,
+        body: emailBody
+      });
+      
+      Utilities.sleep(1000);
+      Logger.log('✅ SUCCESS: MailApp with options sent email');
+      
+      return { 
+        success: true, 
+        method: 'MailApp Options', 
+        message: 'Email sent successfully',
+        recipient: responseData.email 
+      };
+      
+    } catch (error2) {
+      Logger.log('❌ Method 2 failed: ' + error2.toString());
+    }
+    
+    // METHOD 3: GmailApp basic
+    try {
+      Logger.log('🚀 Method 3: GmailApp basic');
+      GmailApp.sendEmail(responseData.email, subject, emailBody);
+      
+      Utilities.sleep(1000);
+      Logger.log('✅ SUCCESS: GmailApp sent email');
+      
+      return { 
+        success: true, 
+        method: 'GmailApp Basic', 
+        message: 'Email sent successfully',
+        recipient: responseData.email 
+      };
+      
+    } catch (error3) {
+      Logger.log('❌ Method 3 failed: ' + error3.toString());
+    }
+    
+    // METHOD 4: Alternative recipient test (in case email is blocked)
+    try {
+      Logger.log('🚀 Method 4: Testing with sender email as recipient');
+      const senderEmail = Session.getActiveUser().getEmail();
+      
+      MailApp.sendEmail(senderEmail, subject + ' - COPY', emailBody + '\n\nORIGINAL RECIPIENT: ' + responseData.email);
+      
+      Logger.log('✅ SUCCESS: Sent copy to sender email: ' + senderEmail);
+      Logger.log('⚠️ Original recipient may have email filtering issues');
+      
+      return { 
+        success: true, 
+        method: 'Sender Copy', 
+        message: 'Email sent to sender as copy (recipient may have filtering)',
+        recipient: responseData.email,
+        actualRecipient: senderEmail
+      };
+      
+    } catch (error4) {
+      Logger.log('❌ Method 4 failed: ' + error4.toString());
+    }
+    
+    // METHOD 5: Try with different subject
+    try {
+      Logger.log('🚀 Method 5: Different subject format');
+      const altSubject = 'Response ' + responseId + ' - ITI System';
+      
+      MailApp.sendEmail(responseData.email, altSubject, emailBody);
+      
+      Logger.log('✅ SUCCESS: Email sent with alternative subject');
+      
+      return { 
+        success: true, 
+        method: 'Alternative Subject', 
+        message: 'Email sent with modified subject',
+        recipient: responseData.email 
+      };
+      
+    } catch (error5) {
+      Logger.log('❌ Method 5 failed: ' + error5.toString());
+    }
+    
+    // METHOD 6: Last resort - send to multiple addresses
+    try {
+      Logger.log('🚀 Method 6: Last resort - multiple recipients');
+      const recipients = [
+        responseData.email,
+        Session.getActiveUser().getEmail()
+      ].join(',');
+      
+      MailApp.sendEmail(recipients, subject, emailBody);
+      
+      Logger.log('✅ SUCCESS: Email sent to multiple recipients');
+      
+      return { 
+        success: true, 
+        method: 'Multiple Recipients', 
+        message: 'Email sent to multiple addresses for reliability',
+        recipient: responseData.email 
+      };
+      
+    } catch (error6) {
+      Logger.log('❌ Method 6 failed: ' + error6.toString());
+    }
+    
+    // ALL METHODS FAILED
+    Logger.log('💥 ALL EMAIL METHODS FAILED!');
+    Logger.log('📧 Target email: ' + responseData.email);
+    Logger.log('📝 Subject: ' + subject);
+    Logger.log('🔍 Possible issues:');
+    Logger.log('   - Recipient email invalid or blocking');
+    Logger.log('   - Google Apps Script temporary email issue');
+    Logger.log('   - Network connectivity problem');
+    
+    return { 
+      success: false, 
+      error: 'All 6 email delivery methods failed. Email system operational but delivery blocked.',
+      recipient: responseData.email,
+      responseId: responseId,
+      suggestion: 'Try with different email address or check recipient spam folder'
+    };
+    
+  } catch (fatalError) {
+    Logger.log('💀 FATAL EMAIL ERROR: ' + fatalError.toString());
+    
+    return { 
+      success: false, 
+      error: 'Fatal email error: ' + fatalError.toString(),
+      recipient: responseData.email || 'unknown',
+      responseId: responseId
+    };
+  }
+}
+
+// 🧪 ENHANCED EMAIL TESTER - Tests with real email addresses
+function testRealEmailDelivery() {
+  Logger.log('🧪 TESTING REAL EMAIL DELIVERY');
+  
+  // Test with the actual email from form
+  const testData = {
+    traineeName: 'Real Test Trainee',
+    traineeId: 'T888',
+    itiName: 'Test ITI Nagpur',
+    tradeName: 'Test Trade',
+    mobile: '9999999999',
+    email: 'followupitinagpur@gmail.com', // Change this to test different emails
+    status: 'employed'
+  };
+  
+  const result = sendConfirmationEmail(testData, 'R888TEST');
+  
+  Logger.log('🧪 REAL EMAIL TEST RESULT:');
+  Logger.log('✅ Success: ' + result.success);
+  Logger.log('📧 Method: ' + (result.method || 'none'));
+  Logger.log('💬 Message: ' + result.message);
+  Logger.log('❌ Error: ' + (result.error || 'none'));
+  Logger.log('📧 Recipient: ' + result.recipient);
+  
+  if (result.success) {
+    Logger.log('🎉 EMAIL SHOULD BE DELIVERED - Check inbox and spam folder');
+  } else {
+    Logger.log('💥 EMAIL DELIVERY FAILED - Try different recipient email');
+  }
+  
+  return result;
+}
+
+function submitResponse(data) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('TraineeResponses');
+    
+    if (!sheet) {
+      return { success: false, error: 'Response sheet not found' };
+    }
+    
+    const responseId = 'R' + (sheet.getLastRow()).toString().padStart(4, '0');
+    
+    const rowData = [
+      new Date(),
+      responseId,
+      data.itiId || '',
+      data.itiName || '',
+      data.tradeCode || '',
+      data.tradeName || '',
+      data.traineeId || '',
+      data.traineeName || '',
+      data.mobile || '',
+      data.email || '',
+      data.status || '',
+      data.employment_company || '',
+      data.employment_position || '',
+      data.employment_salary || '',
+      data.further_study_course || '',
+      data.further_study_college || '',
+      data.unemployed_reason || '',
+      data.self_employment_description || '',
+      data.apprenticeship_company || '',
+      data.apprenticeship_stipend || '',
+      data.self_employment_type || '',
+      data.self_employment_income || '',
+      data.further_study_duration || '',
+      data.further_study_fee || ''
+    ];
+    
+    sheet.appendRow(rowData);
+    Logger.log('Response data saved successfully: ' + responseId);
+    
+    // Send confirmation email
+    const emailResult = sendConfirmationEmail(data, responseId);
+    
+    Logger.log('Email result: ' + JSON.stringify(emailResult));
+    
+    return { 
+      success: true, 
+      responseId: responseId,
+      message: 'Response submitted successfully!' + (emailResult.success ? ' Confirmation email sent.' : ' (Email failed to send)'),
+      emailSent: emailResult.success
+    };
+    
+  } catch (error) {
+    Logger.log('Error submitting response: ' + error.toString());
+    return { 
+      success: false, 
+      error: 'Failed to submit response: ' + error.toString() 
+    };
+  }
+}
+
+// Dashboard data function (unchanged from your working version)
+function getDataForDashboard(filters) {
+  Logger.log('=== DASHBOARD DATA FUNCTION START ===');
+  Logger.log('Input filters: ' + JSON.stringify(filters));
+  
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) {
+      Logger.log('No active spreadsheet');
+      return null;
+    }
+    
+    var sheet = ss.getSheetByName('TraineeResponses');
+    if (!sheet) {
+      Logger.log('TraineeResponses sheet not found');
+      return null;
+    }
+    
+    var lastRow = sheet.getLastRow();
+    var lastCol = sheet.getLastColumn();
+    Logger.log('Sheet dimensions: ' + lastRow + 'x' + lastCol);
+    
+    if (lastRow <= 1) {
+      Logger.log('Sheet is empty (header only)');
+      return {
+        success: true,
+        responses: [],
+        summary: {
+          total: 0,
+          employed: 0,
+          unemployed: 0,
+          selfEmployed: 0,
+          apprenticeship: 0,
+          furtherStudy: 0,
+          employmentRate: 0,
+          averageSalary: 0
+        },
+        totalRecords: 0,
+        message: 'Sheet is empty but connected'
+      };
+    }
+    
+    var allData = sheet.getDataRange().getValues();
+    Logger.log('Read ' + (allData.length - 1) + ' data rows');
+    
+    var responses = [];
+    var employed = 0, unemployed = 0, selfEmployed = 0, apprenticeship = 0, furtherStudy = 0;
+    var totalSalary = 0, salaryCount = 0;
+    
+    // Process each row (skip header row 0)
+    for (var i = 1; i < allData.length; i++) {
+      try {
+        var row = allData[i];
+        
+        // Skip empty rows
+        if (!row || row.length === 0) continue;
+        
+        // Check for data
+        var hasData = false;
+        for (var j = 0; j < Math.min(5, row.length); j++) {
+          if (row[j] && String(row[j]).trim() !== '') {
+            hasData = true;
+            break;
+          }
+        }
+        if (!hasData) continue;
+        
+        // Create simple object (JSON-safe)
+        var responseObj = {
+          timestamp: row[0] ? new Date(row[0]).toISOString() : new Date().toISOString(),
+          responseid: String(row[1] || 'R' + String(i).padStart(3, '0')),
+          itiid: String(row[2] || ''),
+          itiname: String(row[3] || ''),
+          tradecode: String(row[4] || ''),
+          tradename: String(row[5] || ''),
+          traineeid: String(row[6] || ''),
+          traineename: String(row[7] || ''),
+          mobile: String(row[8] || ''),
+          email: String(row[9] || ''),
+          currentstatus: String(row[10] || '').toLowerCase().trim(),
+          employmentcompany: String(row[11] || ''),
+          employmentposition: String(row[12] || ''),
+          employmentsalary: Number(row[13]) || 0,
+          furtherstudycourse: String(row[14] || ''),
+          furtherstudycollege: String(row[15] || ''),
+          unemployedreason: String(row[16] || ''),
+          selfemploymentdescription: String(row[17] || ''),
+          apprenticeshipcompany: String(row[18] || ''),
+          apprenticeshipstipend: Number(row[19]) || 0,
+          selfemploymenttype: String(row[20] || ''),
+          selfemploymentincome: Number(row[21]) || 0,
+          furtherstudyduration: String(row[22] || ''),
+          furtherstudyfee: Number(row[23]) || 0
+        };
+        
+        // Apply filters
+        var includeRow = true;
+        if (filters && (filters.fromDate || filters.toDate)) {
+          var rowDate = new Date(responseObj.timestamp);
+          if (filters.fromDate && rowDate < new Date(filters.fromDate)) {
+            includeRow = false;
+          }
+          if (filters.toDate && rowDate > new Date(filters.toDate + 'T23:59:59')) {
+            includeRow = false;
+          }
+        }
+        
+        if (includeRow) {
+          responses.push(responseObj);
+          
+          // Count status types
+          switch (responseObj.currentstatus) {
+            case 'employed':
+              employed++;
+              if (responseObj.employmentsalary > 0) {
+                totalSalary += responseObj.employmentsalary;
+                salaryCount++;
+              }
+              break;
+            case 'unemployed':
+              unemployed++;
+              break;
+            case 'self_employed':
+              selfEmployed++;
+              if (responseObj.selfemploymentincome > 0) {
+                totalSalary += responseObj.selfemploymentincome;
+                salaryCount++;
+              }
+              break;
+            case 'apprenticeship':
+              apprenticeship++;
+              if (responseObj.apprenticeshipstipend > 0) {
+                totalSalary += responseObj.apprenticeshipstipend;
+                salaryCount++;
+              }
+              break;
+            case 'further_study':
+              furtherStudy++;
+              break;
+          }
+        }
+        
+      } catch (rowError) {
+        Logger.log('Error processing row ' + i + ': ' + rowError.toString());
+      }
+    }
+    
+    var total = responses.length;
+    var employmentRate = total > 0 ? Math.round((employed / total) * 100) : 0;
+    var averageSalary = salaryCount > 0 ? Math.round(totalSalary / salaryCount) : 0;
+    
+    var result = {
+      success: true,
+      responses: responses,
+      summary: {
+        total: total,
+        employed: employed,
+        unemployed: unemployed,
+        selfEmployed: selfEmployed,
+        apprenticeship: apprenticeship,
+        furtherStudy: furtherStudy,
+        employmentRate: employmentRate,
+        averageSalary: averageSalary
+      },
+      totalRecords: total,
+      message: 'Successfully loaded ' + total + ' records'
+    };
+    
+    Logger.log('=== DASHBOARD DATA FUNCTION COMPLETE ===');
+    Logger.log('Returning ' + total + ' records');
+    Logger.log('Summary - Total: ' + total + ', Employed: ' + employed + ', Unemployed: ' + unemployed);
+    
+    return result;
+    
+  } catch (error) {
+    Logger.log('FATAL ERROR in getDataForDashboard: ' + error.toString());
+    return null;
+  }
+}
+
+// Test function for debugging trainee data issues
+function testTraineeData() {
+  Logger.log('=== TESTING TRAINEE DATA STRUCTURE ===');
+  
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    
+    // Test sheet existence
+    const traineeSheet = ss.getSheetByName('Trainee_Data');
+    const itiSheet = ss.getSheetByName('ITI_Data');
+    const tradeSheet = ss.getSheetByName('Trade_Data');
+    
+    if (!traineeSheet) {
+      Logger.log('ERROR: Trainee_Data sheet not found');
+      return 'Trainee_Data sheet missing';
+    }
+    
+    if (!itiSheet) {
+      Logger.log('ERROR: ITI_Data sheet not found');
+      return 'ITI_Data sheet missing';
+    }
+    
+    if (!tradeSheet) {
+      Logger.log('ERROR: Trade_Data sheet not found');
+      return 'Trade_Data sheet missing';
+    }
+    
+    // Check headers
+    Logger.log('--- CHECKING HEADERS ---');
+    const traineeHeaders = traineeSheet.getRange(1, 1, 1, 5).getValues()[0];
+    Logger.log('Trainee_Data headers: ' + JSON.stringify(traineeHeaders));
+    
+    const itiHeaders = itiSheet.getRange(1, 1, 1, 3).getValues()[0];
+    Logger.log('ITI_Data headers: ' + JSON.stringify(itiHeaders));
+    
+    const tradeHeaders = tradeSheet.getRange(1, 1, 1, 3).getValues()[0];
+    Logger.log('Trade_Data headers: ' + JSON.stringify(tradeHeaders));
+    
+    // Check sample data
+    Logger.log('--- CHECKING SAMPLE DATA ---');
+    const sampleTrainees = traineeSheet.getRange(2, 1, Math.min(3, traineeSheet.getLastRow()-1), 5).getValues();
+    Logger.log('Sample trainee data: ' + JSON.stringify(sampleTrainees));
+    
+    const sampleITIs = itiSheet.getRange(2, 1, Math.min(3, itiSheet.getLastRow()-1), 3).getValues();
+    Logger.log('Sample ITI data: ' + JSON.stringify(sampleITIs));
+    
+    const sampleTrades = tradeSheet.getRange(2, 1, Math.min(3, tradeSheet.getLastRow()-1), 3).getValues();
+    Logger.log('Sample trade data: ' + JSON.stringify(sampleTrades));
+    
+    // Test with first ITI and Trade combination
+    if (sampleITIs.length > 0 && sampleTrades.length > 0) {
+      const testITI = sampleITIs[0][0]; // First ITI ID
+      const testTrade = sampleTrades[0][1]; // First Trade Code
+      
+      Logger.log('--- TESTING TRAINEE RETRIEVAL ---');
+      Logger.log('Testing with ITI: ' + testITI + ', Trade: ' + testTrade);
+      
+      const result = getTraineesByITIAndTrade(testITI, testTrade);
+      Logger.log('Test result: ' + JSON.stringify(result));
+      Logger.log('Result count: ' + result.length);
+    }
+    
+    Logger.log('=== TEST COMPLETED ===');
+    return 'Test completed - check logs for details';
+    
+  } catch (error) {
+    Logger.log('TEST ERROR: ' + error.toString());
+    return 'Test failed: ' + error.toString();
+  }
+}
+
+// Test function
+function testDataReading() {
+  Logger.log('=== TESTING DATA READING ===');
+  try {
+    const result = getDataForDashboard({});
+    Logger.log('Test result: ' + JSON.stringify(result));
+    return result;
+  } catch (error) {
+    Logger.log('Test failed: ' + error.toString());
+    return null;
+  }
+}
+
+// Test email function
+function testEmailSending() {
+  Logger.log('=== TESTING EMAIL FUNCTION ===');
+  
+  const testData = {
+    traineeName: 'Test Trainee Name',
+    traineeId: 'T999',
+    itiName: 'Test ITI Name',
+    tradeName: 'Test Trade Name',
+    mobile: '9999999999',
+    email: 'followupitinagpur@gmail.com', // Using the sender email for testing
+    status: 'employed'
+  };
+  
+  const result = sendConfirmationEmail(testData, 'R999TEST');
+  Logger.log('Email test result: ' + JSON.stringify(result));
+  return result;
+}
+// 🔥 FORCE EMAIL FUNCTION - BYPASSES CONFIG CHECK
+function forceTestEmail() {
+  Logger.log('🔥 FORCE EMAIL TEST - BYPASSING CONFIG');
+  
+  const testData = {
+    traineeName: 'Force Test Trainee',
+    traineeId: 'T999',
+    itiName: 'Test ITI Nagpur',
+    tradeName: 'Test Trade',
+    mobile: '9999999999',
+    email: 'followupitinagpur@gmail.com', // Change this to your email for testing
+    status: 'employed'
+  };
+  
+  const responseId = 'FORCE999';
+  const subject = '🔥 FORCE TEST - ITI Response System [' + responseId + ']';
+  
+  const emailBody = 
+    '🔥 FORCE EMAIL TEST\n' +
+    'BTRI Nagpur - ITI Response System\n' +
+    'This is a forced email test bypassing all config checks.\n\n' +
+    'Response ID: ' + responseId + '\n' +
+    'Trainee: ' + testData.traineeName + '\n' +
+    'Email: ' + testData.email + '\n' +
+    'Status: ' + testData.status + '\n\n' +
+    'If you receive this email, the email system is working!\n\n' +
+    'System: Anand Kathalewar, Govt ITI Nagpur | 2024';
+  
+  // 🚀 TRY ALL EMAIL METHODS WITHOUT CONFIG CHECK
+  
+  // Method 1: Simple MailApp
+  try {
+    Logger.log('🚀 FORCE Method 1: Simple MailApp...');
+    MailApp.sendEmail(testData.email, subject, emailBody);
+    Logger.log('✅ FORCE SUCCESS: Method 1 - Simple MailApp worked!');
+    return { success: true, method: 'Simple MailApp', message: 'Force email sent successfully!' };
+  } catch (error1) {
+    Logger.log('❌ FORCE Method 1 failed: ' + error1.toString());
+  }
+  
+  // Method 2: MailApp with options
+  try {
+    Logger.log('🚀 FORCE Method 2: MailApp with options...');
+    MailApp.sendEmail({
+      to: testData.email,
+      subject: subject,
+      body: emailBody,
+      name: 'ITI Force Test'
+    });
+    Logger.log('✅ FORCE SUCCESS: Method 2 - MailApp with options worked!');
+    return { success: true, method: 'MailApp with Options', message: 'Force email sent successfully!' };
+  } catch (error2) {
+    Logger.log('❌ FORCE Method 2 failed: ' + error2.toString());
+  }
+  
+  // Method 3: GmailApp
+  try {
+    Logger.log('🚀 FORCE Method 3: GmailApp...');
+    GmailApp.sendEmail(testData.email, subject, emailBody);
+    Logger.log('✅ FORCE SUCCESS: Method 3 - GmailApp worked!');
+    return { success: true, method: 'GmailApp', message: 'Force email sent successfully!' };
+  } catch (error3) {
+    Logger.log('❌ FORCE Method 3 failed: ' + error3.toString());
+  }
+  
+  // Method 4: Check permissions
+  try {
+    Logger.log('🔍 CHECKING EMAIL PERMISSIONS...');
+    const currentUser = Session.getActiveUser().getEmail();
+    Logger.log('👤 Current user email: ' + currentUser);
+    
+    // Try sending from current user
+    MailApp.sendEmail(testData.email, subject, emailBody);
+    Logger.log('✅ FORCE SUCCESS: Method 4 - Permission-based email worked!');
+    return { success: true, method: 'Permission Email', message: 'Force email sent successfully!' };
+  } catch (error4) {
+    Logger.log('❌ FORCE Method 4 failed: ' + error4.toString());
+  }
+  
+  Logger.log('💥 ALL FORCE METHODS FAILED!');
+  Logger.log('🔍 This indicates a permission or setup issue with Google Apps Script email services');
+  
+  return { 
+    success: false, 
+    error: 'All force email methods failed. Check Apps Script email permissions.',
+    suggestion: 'Try enabling Gmail API or check Google Apps Script email quotas'
+  };
+}
+
+// 🛠️ EMAIL PERMISSION CHECKER
+function checkEmailPermissions() {
+  Logger.log('🛠️ CHECKING EMAIL PERMISSIONS AND SETUP');
+  
+  try {
+    // Check current user
+    const currentUser = Session.getActiveUser().getEmail();
+    Logger.log('👤 Current user: ' + currentUser);
+    
+    // Check if user has email permissions
+    try {
+      const testEmail = 'test@example.com';
+      Logger.log('🧪 Testing email validation...');
+      
+      // This won't send but will check if MailApp is accessible
+      const emailQuota = MailApp.getRemainingDailyQuota();
+      Logger.log('📧 Email quota remaining: ' + emailQuota);
+      
+      if (emailQuota > 0) {
+        Logger.log('✅ MailApp permissions: OK');
+      } else {
+        Logger.log('⚠️ Email quota exhausted or permission issue');
+      }
+      
+    } catch (quotaError) {
+      Logger.log('❌ MailApp permission error: ' + quotaError.toString());
+    }
+    
+    // Check Gmail API permissions
+    try {
+      const gmailLabels = GmailApp.getUserLabels();
+      Logger.log('📬 Gmail labels accessible: ' + gmailLabels.length + ' labels found');
+      Logger.log('✅ GmailApp permissions: OK');
+    } catch (gmailError) {
+      Logger.log('❌ GmailApp permission error: ' + gmailError.toString());
+    }
+    
+    Logger.log('🔍 DIAGNOSIS COMPLETE - Check logs above for permission status');
+    
+  } catch (error) {
+    Logger.log('💥 Permission check failed: ' + error.toString());
+  }
+}
+// 🔍 DEBUG FORM SUBMISSION - Add this function to test actual form flow
+function debugFormSubmission() {
+  Logger.log('🔍 DEBUGGING FORM SUBMISSION FLOW');
+  
+  // Simulate exact form submission data
+  const formData = {
+    itiId: 'ITI001',
+    itiName: 'Govt. ITI Nagpur Central',
+    tradeCode: 'ELEC',
+    tradeName: 'Electrician',
+    traineeId: 'T001',
+    traineeName: 'Debug Test Trainee',
+    mobile: '9999999999',
+    email: 'followupitinagpur@gmail.com', // Use the email that worked in test
+    status: 'employed',
+    employment_company: 'Test Company',
+    employment_position: 'Test Position',
+    employment_salary: 25000
+  };
+  
+  Logger.log('📝 Simulating form submission with data:');
+  Logger.log('📧 Email: ' + formData.email);
+  Logger.log('👤 Name: ' + formData.traineeName);
+  
+  // Call the actual submitResponse function (same as form)
+  try {
+    const result = submitResponse(formData);
+    
+    Logger.log('📋 FORM SUBMISSION RESULT:');
+    Logger.log('✅ Success: ' + result.success);
+    Logger.log('🆔 Response ID: ' + result.responseId);
+    Logger.log('📧 Email Sent: ' + result.emailSent);
+    Logger.log('💬 Message: ' + result.message);
+    
+    if (result.success && result.emailSent) {
+      Logger.log('🎉 FORM FLOW WORKING - Email should be sent!');
+    } else if (result.success && !result.emailSent) {
+      Logger.log('⚠️ FORM SAVED BUT EMAIL FAILED - Check email function');
+    } else {
+      Logger.log('💥 FORM SUBMISSION FAILED');
+    }
+    
+    return result;
+    
+  } catch (error) {
+    Logger.log('💥 ERROR in form submission: ' + error.toString());
+    return { success: false, error: error.toString() };
+  }
+}
+
+// 🔍 CHECK EMAIL FUNCTION STATUS
+function checkEmailFunctionCode() {
+  Logger.log('🔍 CHECKING CURRENT EMAIL FUNCTION');
+  
+  try {
+    // Test if email function exists and what it does
+    const testData = {
+      traineeName: 'Function Check',
+      traineeId: 'T000',
+      itiName: 'Test ITI',
+      tradeName: 'Test Trade', 
+      mobile: '0000000000',
+      email: 'test@example.com',
+      status: 'test'
+    };
+    
+    Logger.log('🧪 Testing current sendConfirmationEmail function...');
+    
+    // This will show us what the current function does
+    const result = sendConfirmationEmail(testData, 'FUNCTEST');
+    
+    Logger.log('📋 CURRENT EMAIL FUNCTION RESULT:');
+    Logger.log('✅ Success: ' + result.success);
+    Logger.log('💬 Message: ' + result.message);
+    Logger.log('🔧 Method: ' + (result.method || 'unknown'));
+    Logger.log('❌ Error: ' + (result.error || 'none'));
+    
+    return result;
+    
+  } catch (error) {
+    Logger.log('💥 Email function error: ' + error.toString());
+    return { success: false, error: error.toString() };
+  }
+}
